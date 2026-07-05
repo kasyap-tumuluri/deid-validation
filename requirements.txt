@@ -1,0 +1,6 @@
+# Validation harness dependencies. The frozen pipeline itself is imported from
+# vendor/pipeline (submodule @ tag feasibility-v1); its own deps (spaCy + the
+# en_core_web_lg model) are required to run the direct detector.
+spacy>=3.7
+# spaCy model (install separately): python -m spacy download en_core_web_lg
+datasets>=2.14   # HuggingFace datasets loader for the external PII corpora
