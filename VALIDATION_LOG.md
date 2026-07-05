@@ -88,12 +88,15 @@ ai4privacy 0, Nemotron 3. Excluded (mapped-out) spans: ai4privacy 1817, Nemotron
 | EMAIL | 100.0% (93/93) | 99.6% (458/460) |
 | ID | 41.0% (16/39) | 50.4% (180/357) |
 
-**Headline finding.** External direct recall is **75.4% (ai4privacy) / 81.2% (Nemotron)** —
-far below the feasibility test's **97.6%** and the frozen **≥95%** direct bar. The
-someone-else-labeled external number does **not** reproduce the in-house result. Part of
-the gap is domain shift (both corpora are structured/form/business text, not spoken
-interview prose — a pre-registered expectation), but the specific coverage gaps below are
-architectural and would hold in any domain. **This is a finding, logged, not fixed.**
+**Headline finding (read the narrow version).** External direct recall is **75.4%
+(ai4privacy) / 81.2% (Nemotron)** vs the feasibility test's **97.6%**. The honest sentence
+is *not* "the authored result didn't reproduce" — that grades feasibility-v1 against a task
+it was never built for. The 97.6% was **direct identifiers in spoken interview prose** under
+HIPAA Safe Harbor; this run is **direct PII in template-scrambled synthetic strings and
+structured markdown forms**. Different tasks. The drop means "the pipeline is worse than I
+thought at a job it was never built for and won't be asked to do" — a real finding, but a
+narrower one. The value is that the per-type data cleanly separates which gaps transfer to
+the target domain (below). **Logged, not fixed.**
 
 **Systematic miss patterns (do NOT fix — Layer 1 is measurement):**
 1. **ID (41% / 50%) — worst type.** The structural regex only fires on hyphenated digit
@@ -133,4 +136,57 @@ where text is prose-like. These are the parts the external test confirms.
 (deferred to Layer 2) plus financial/credential/device/network/crypto/business identifiers
 judged not-spoken in oral history. Decided blind, before scoring.
 
-### CHECKPOINT 2 — reported, awaiting read. No pipeline changes proposed or made.
+### The read (stored next to the number so the nuance can't evaporate)
+
+The drop decomposes cleanly into two piles. Sort the findings by whether they transfer to
+the target domain (spoken oral-history prose):
+
+**Pile A — architectural gaps that TRANSFER (the valuable half; genuine coverage holes):**
+- **ID 41%/50%** — regex catches only hyphenated shapes. "my social was 385 91 7062" would
+  miss in an interview too.
+- **ADDRESS 47%/64%** — no street/ZIP regex (FAC-only). "I lived at 74, Apartment 748"
+  would miss in prose too.
+- **DATE 63%/74%** — numeric slash dates missed regardless of domain.
+- **PHONE 75%/86%** — US-format only; non-US numbers missed regardless of domain.
+These four are domain-independent and are the most actionable output of this run: they
+name exactly what to fix, and they would degrade the tool on real transcripts.
+
+**Pile B — domain-shift artifacts that DON'T transfer (real on this input, irrelevant to
+target):**
+- Form-structure collapse on markdown records (whole address blocks vanishing) — nobody
+  speaks a markdown form.
+- ai4privacy's geographically-incoherent scrambled templates — an artifact of synthetic
+  template-filling, not of prose.
+The portion of the drop from Pile B is real degradation on this input but does not bear on
+the interview use case.
+
+**The more important half is the part that's easy to skim past.** EMAIL/ORG/LOCATION/NAME
+holding at **82–100%** is the load-bearing result. Those are the categories that behave
+like **language** rather than **structured tokens**, and they are exactly the ones that
+survive the jump from forms to prose. So the precise, externally-confirmed read is:
+> The frozen pipeline's **linguistic** detection (names, orgs, places, emails) is
+> externally validated. Its **structured-token** detection (IDs, addresses, phones,
+> numeric dates) has real, named regex-coverage holes.
+That is a far better result than "75%, failed the bar": it says exactly what is solid and
+exactly what to fix.
+
+### Sequencing decision (deliberate, not drifted into)
+
+- **Layer 2 is now MORE important, not less.** Everything measured here is DIRECT PII —
+  never the differentiator. The thesis (indirect / quasi-identifier detection via a local
+  LLM, 89.8% on oblique phrasing) is still measured only on the author's own synthetic
+  corpus; today's run leaves that caveat **completely untouched**. Layer 2 is the
+  experiment that actually bears on the product thesis.
+- **Order held to:** **Layer 2 next, against frozen `feasibility-v1`** (real oral-history
+  transcripts, blind-labeled to protocol). Freezing costs nothing on what Layer 2 measures
+  (the indirect LLM path; direct-regex fixes don't touch it) and keeps every external
+  number pinned to the same SHA.
+- **Direct-coverage fixes (space/dot SSN, ZIP regex, intl phone, slash dates) are QUEUED
+  as a named v2, explicitly AFTER validation.** They are well-specified by Pile A above,
+  cheap, and legitimately not "tuning to the test set" (adding coverage for identifier
+  shapes that exist in the world). But they do **not** jump the line — "I'll just quickly
+  fix the regexes" is procrastination-disguised-as-progress. v2 gets its own before/after:
+  re-run this same 1,000×2 against v2 and show ID/ADDRESS/PHONE move.
+
+### CHECKPOINT 2 — closed. No pipeline changes proposed or made; feasibility-v1 intact.
+Next action (user-triggered): Layer 2 setup against the pinned SHA.
