@@ -41,9 +41,24 @@ Datasets: `ai4privacy/pii-masking-200k`, `nvidia/Nemotron-PII`. Direct detector 
 (`detect`, spaCy + regex); no LLM. Frozen overlap-based scorer.
 
 ### Method decisions (fixed before any score)
-- Schema mapping: `docs/SCHEMA_MAPPING.md` (written and committed before scoring).
+- Schema mapping: `docs/SCHEMA_MAPPING.md` (written and committed before scoring;
+  amended once post-Checkpoint-1 with three deltas — STATE dual-report, employee_id→ID,
+  certificate_license_number→ID — all decided before any score existed).
 - Dataset provenance/licenses/label classes: `docs/DATASETS.md`.
-- Sample size + seed: _TBD — set with the user before the runner is written._
+
+### Pre-registration (LOCKED 2026-07-05, before any score existed)
+- **Datasets / pools:** ai4privacy English subset `english_pii_43k.jsonl` (43,501 rows,
+  all `en`); nvidia/Nemotron-PII **full test split** (100,000 rows = 50k `us` + 50k
+  `intl`). `intl` kept in-pool deliberately: dropping it would flatter the US-format
+  PHONE/ADDRESS regex; the format gap is a pre-registered finding, not a correction.
+- **Sample:** 1,000 rows per dataset, `seed=42`, **single draw, no peek-then-extend.**
+- **Detector:** frozen `detect` (direct only), no LLM.
+- **Scorer:** frozen overlap-based `score`, unchanged.
+- **STATE:** mapped to LOCATION, **dual-reported** (recall with / without STATE in the
+  denominator, plus STATE-alone).
+- **Per-type reporting:** raw counts shown (e.g. 12/14), not just percentages.
+- **Gate:** runner prints 10 hand-checkable boundary examples and STOPS for review
+  before the full run (Checkpoint before scoring).
 
 ### Results
-_Pending Checkpoint 1 approval of the schema mapping, then the runner._
+_Pending: 10 boundary examples reviewed, then the full 1,000-row run per dataset._

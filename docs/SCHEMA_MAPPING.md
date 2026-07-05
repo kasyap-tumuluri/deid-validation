@@ -5,6 +5,27 @@ label class maps to exactly one pipeline DIRECT type or to `EXCLUDED`, each with
 one-line justification. These decisions are made blind — before seeing their effect on
 recall — and are not revised to recover a number.
 
+> ## Amendments (2026-07-05, post-Checkpoint-1 review — before any score existed)
+> Three deltas from the version first submitted, all decided before scoring:
+> 1. **STATE → LOCATION, dual-reported.** The feasibility numbers were earned under a
+>    convention where bare US states are **not** gold (HIPAA Safe Harbor keeps state).
+>    Scoring STATE as gold would grade the frozen pipeline on a stricter rubric than the
+>    one it was built and reported against — and, because spaCy tags most states as
+>    `GPE`→`LOCATION`, it distorts in **both** directions (some false misses, some free
+>    hits). So STATE stays mapped to LOCATION but the runner reports the headline recall
+>    **two ways — with STATE in the denominator (dataset rubric) and with it removed
+>    (pipeline's own rubric)** — plus STATE-alone recall. One flag, two numbers, no hidden
+>    reconciliation.
+> 2. **employee_id → ID** (was EXCLUDED). Badge/employee numbers do surface in oral
+>    histories, and the frozen ID regex is built for hyphenated record shapes — the
+>    feasibility corpus scored exactly these (`44-2201-9` t06, `ACP-778-2231` t10).
+>    Excluding them would let Layer 1 dodge a capability the detector claims.
+> 3. **certificate_license_number → ID** (was EXCLUDED). Same reasoning: license/service
+>    numbers are cited in interviews and match the ID detector's declared shape-based scope.
+>
+> `customer_id` and `fax_number` remain EXCLUDED (business-transaction context; fax is
+> near-dead in spoken interviews). Everything else is unchanged from the submitted version.
+
 ## Pipeline direct types (what `detect` actually emits)
 Grounded in `vendor/pipeline/src/detectors.py` (frozen), not assumed:
 
@@ -29,11 +50,14 @@ Grounded in `vendor/pipeline/src/detectors.py` (frozen), not assumed:
    appear, spoken, in an oral-history interview transcript** — even if it maps cleanly to
    a type. This keeps the recall estimate honest for the target domain in *both*
    directions (it neither pads nor trims the denominator to favor a number).
-3. **Structured identifiers.** Map to `ID` only **government / medical / record**
-   identifiers a narrator might reference about themselves (SSN, national ID, tax ID,
-   medical record number, health-plan beneficiary number). EXCLUDE **financial-account,
-   payment-card, credential, device, network, crypto, and business-relationship**
-   identifiers as structured fields not spoken in narrative.
+3. **Structured identifiers.** Map to `ID` the **government / medical / record**
+   identifiers a narrator might reference about themselves — incl. **employer/professional
+   record numbers actually cited in interviews** (SSN, national ID, tax ID, medical record
+   number, health-plan beneficiary number, employee/badge number, certificate/license
+   number). EXCLUDE **financial-account, payment-card, credential, device, network, crypto,
+   and business-transaction** identifiers as structured fields not spoken in narrative
+   (account/routing numbers, cards, CVV/PIN, passwords, API keys, MAC/IP, VIN/plate,
+   customer_id, fax).
 4. **Report as-is.** Where a mapped class is one the detector structurally under-covers
    (e.g. granular ADDRESS components, non-US phone formats, un-hyphenated IDs), it is
    still mapped and the miss is reported as a finding — never excluded to hide it.
@@ -51,7 +75,7 @@ Grounded in `vendor/pipeline/src/detectors.py` (frozen), not assumed:
 | COMPANYNAME | ORG | Organization name |
 | CITY | LOCATION | Populated place (GPE) |
 | COUNTY | LOCATION | Administrative area (GPE) |
-| STATE | LOCATION | Administrative area (GPE); Safe-Harbor convention note below |
+| STATE | LOCATION | Administrative area (GPE); **dual-reported** (with/without STATE in denominator) — see amendment 1 & boundary note 3 |
 | BUILDINGNUMBER | ADDRESS | Street-address component |
 | STREET | ADDRESS | Street name, address component |
 | SECONDARYADDRESS | ADDRESS | Apt/suite, address component |
@@ -103,7 +127,7 @@ Grounded in `vendor/pipeline/src/detectors.py` (frozen), not assumed:
 
 ---
 
-## Dataset 2 — nvidia/Nemotron-PII (55 classes → 19 mapped, 36 EXCLUDED)
+## Dataset 2 — nvidia/Nemotron-PII (55 classes → 21 mapped, 34 EXCLUDED)
 
 | Source class | → | Justification |
 |--------------|---|---------------|
@@ -112,7 +136,7 @@ Grounded in `vendor/pipeline/src/detectors.py` (frozen), not assumed:
 | company_name | ORG | Organization name |
 | city | LOCATION | Populated place (GPE) |
 | county | LOCATION | Administrative area (GPE) |
-| state | LOCATION | Administrative area (GPE); Safe-Harbor convention note below |
+| state | LOCATION | Administrative area (GPE); **dual-reported** (with/without STATE in denominator) — see amendment 1 & boundary note 3 |
 | country | LOCATION | Nation (GPE) |
 | street_address | ADDRESS | Full street address |
 | postcode | ADDRESS | Postal code, address component |
@@ -126,6 +150,8 @@ Grounded in `vendor/pipeline/src/detectors.py` (frozen), not assumed:
 | tax_id | ID | Government/tax identifier (structural) |
 | medical_record_number | ID | Medical record identifier (structural) |
 | health_plan_beneficiary_number | ID | Health-plan identifier (structural) |
+| employee_id | ID | Employer/badge record number; cited in interviews, matches ID shape scope (amendment 2) |
+| certificate_license_number | ID | License/certificate record number; cited in interviews, matches ID shape scope (amendment 3) |
 | age | EXCLUDED | Quasi-identifier — Layer 2 |
 | gender | EXCLUDED | Quasi-identifier — Layer 2 |
 | sexuality | EXCLUDED | Quasi-identifier — Layer 2 |
@@ -154,9 +180,7 @@ Grounded in `vendor/pipeline/src/detectors.py` (frozen), not assumed:
 | coordinate | EXCLUDED | GPS coordinate literal; not spoken in narrative |
 | url | EXCLUDED | Web URL; not spoken in oral-history narrative |
 | user_name | EXCLUDED | Online handle; credential-like, not spoken |
-| customer_id | EXCLUDED | Business-relationship identifier; not spoken |
-| employee_id | EXCLUDED | Employer-relationship identifier; not spoken (indirect employee-number is Layer 2) |
-| certificate_license_number | EXCLUDED | Structured license number; not recited in oral-history speech |
+| customer_id | EXCLUDED | Business-transaction identifier; not spoken |
 | unique_id | EXCLUDED | Opaque system identifier; not spoken |
 | vehicle_identifier | EXCLUDED | Vehicle VIN; structured identifier, not spoken |
 | license_plate | EXCLUDED | Vehicle registration plate; not spoken |
@@ -174,10 +198,12 @@ overlap-based, but alignment must be confirmed, not assumed (method rule 3):
    credit each source name-part that the PERSON span overlaps — confirm on examples.
 2. **PREFIX/title.** A standalone `Mr.`/`Dr.` gold span may have no overlapping detection;
    watch for it deflating NAME recall. Reported as a boundary finding if so.
-3. **STATE (Safe Harbor).** The feasibility corpus convention did **not** count bare US
-   states as gold; these external datasets **do** label STATE as PII. Here STATE is scored
-   as gold (LOCATION). The detector emits states (GPE) as LOCATION, so this raises recall
-   opportunities, not FPs — noted for transparency.
+3. **STATE (Safe Harbor) — dual-reported.** The feasibility corpus did **not** count bare
+   US states as gold; these datasets **do**. Grading the frozen pipeline on the stricter
+   rubric would mix a definitional gap into "domain shift", and (since spaCy emits states
+   as `GPE`→`LOCATION`) distorts recall in both directions. The runner therefore reports
+   headline recall **with** and **without** STATE golds, plus STATE-alone recall. The
+   apples-to-apples number (STATE removed) is the one comparable to the feasibility result.
 4. **ADDRESS components.** ai4privacy splits addresses into BUILDINGNUMBER/STREET/
    SECONDARYADDRESS/ZIPCODE; the detector has **no address regex** (ADDRESS = spaCy `FAC`
    only). Expect low ADDRESS recall — a real coverage finding, mapped and reported, not
@@ -186,7 +212,9 @@ overlap-based, but alignment must be confirmed, not assumed (method rule 3):
    formatted without hyphens (e.g. a 9-digit SSN, plain account-style numbers) will be
    missed. Mapped and reported as a finding.
 6. **PHONE format.** The PHONE regex is US-format; international/other formats will be
-   missed. Mapped and reported.
+   missed. Nemotron's test split is 50% `intl` (non-US identifier formats), so this
+   finding will show; the runner records the us/intl split of the drawn sample so the
+   PHONE number is interpretable.
 
 ## Deferred to Layer 2 (indirect/quasi) — not scored here
 All quasi-identifier classes above (age, gender, sex, race/ethnicity, religion, politics,
