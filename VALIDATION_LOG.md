@@ -190,3 +190,66 @@ exactly what to fix.
 
 ### CHECKPOINT 2 — closed. No pipeline changes proposed or made; feasibility-v1 intact.
 Next action (user-triggered): Layer 2 setup against the pinned SHA.
+
+---
+---
+
+## Stage 2 (Layer 2) — external validation of the INDIRECT detector
+
+Same pinned pipeline (`feasibility-v1`, commit `cdc714aa46dd18fbbb0ede78f310e6e05b8da7e7`,
+via `pipeline_shim.py`, unchanged). Frozen indirect path: `detect_indirect` (rules) +
+`detect_llm` (llama3.1:8b, temp 0, `num_ctx=4096`), scored with the frozen overlap scorer.
+All inference localhost Ollama; no text leaves the machine. Ollama smoke inference through
+the frozen `detect_llm` confirmed 2026-07-05 (returns verbatim QUASI spans).
+
+Corpora (someone-else-annotated; `docs/DATASETS.md`): **TAB** (ECHR, MIT), **Wiki bios**
+(annotated_wikipedia.json, LOCAL-EVALUATION-ONLY — no annotation license), **DialogPII**
+(EN, CC-BY-4.0, DOI 10.5281/zenodo.20863452). Rubric frozen in
+`docs/SCHEMA_MAPPING_STAGE2.md` before any detector output existed.
+
+### Pre-registered confounds (LOCKED 2026-07-05, before any score existed — NOT excuses)
+These are logged **up front** so a low number cannot later be explained away, and a
+mismatch cannot later be used to adjust anything. They are properties of the test, stated
+before seeing results.
+
+1. **Speaker-framing mismatch (given at task start).** The frozen `detect_llm` prompt
+   targets *"the speaker"* of an interview. **DialogPII matches** this framing (spoken,
+   first-person register); **TAB and Wiki bios are third-person**, and **TAB is
+   multi-person** (a court case about many parties). This is a known confound for the
+   TAB/Wiki numbers and is **not** grounds for any later adjustment.
+2. **Taxonomy-breadth mismatch (measured from schema before scoring).** TAB/Wiki
+   `identifier_type=QUASI` is far broader than the detector's scope. Of TAB's **19,197**
+   QUASI spans, only **DEM+MISC = 1,454 (8%)** are the demographic/other quasi the detector
+   targets; the other 92% are DATETIME (9,531), PERSON (3,127), ORG (1,937), LOC (1,459),
+   CODE (1,025), QUANTITY (664) — categories the LLM is explicitly told **not** to return.
+   Wiki: DEM+MISC = **1,611/6,275 (26%)**. → Dual-report (QUASI-all faithful vs
+   QUASI-scoped DEM+MISC), never a silent narrowing.
+3. **Taxonomy-coverage gap in DialogPII (measured).** DialogPII has **no** ethnicity /
+   religion / health-condition / life-event / community-size type. Its only
+   indirect-mappable types are DATETIME_AGE, PROFESSION, PERSON_SOCIAL_RELATION, MISC → it
+   tests mainly **AGE + OCCUPATION** recall in register-matched speech, not the full quasi
+   taxonomy.
+4. **Unit mismatch.** TAB/Wiki's official metric is entity-level, micro-averaged over
+   annotators; the frozen scorer is span/value-overlap, type-agnostic. We use the frozen
+   scorer (mandated) → our numbers are **not comparable** to TAB's published recall.
+
+### Pre-registered method (LOCKED 2026-07-05, before any score)
+- **Indirect gold:** TAB/Wiki = `identifier_type==QUASI`, dual-reported (all vs DEM+MISC);
+  DialogPII = {DATETIME_AGE, PROFESSION, MISC} (+PERSON_SOCIAL_RELATION dual-reported).
+  DIRECT loaded as `category="direct"` (precision protection); NO_MASK not loaded
+  (overlaps → FP, strict precision). Full mapping: `docs/SCHEMA_MAPPING_STAGE2.md`.
+- **TAB/Wiki annotator policy:** UNION across annotators (hardest bar, most conservative
+  recall — biases reported recall downward, the honest direction).
+- **Chunking:** ≤12,000-char chunks on paragraph/turn boundaries; expected to bind 0 docs
+  (length audit: max = TAB 12,760 ch; no doc exceeds the 4096-tok context).
+- **De-dup:** identical value within document → one gold carrying its source-class set.
+- **Sampling (single draw, seed 42):** TAB 100/127 test; Wiki 200/553; DialogPII full EN,
+  both variants (original + ASR) scored separately. ≈594 `detect_llm` inferences ≈ ~2.5–3 h.
+- **Integrity guard:** every gold value asserted an exact substring at its (offset-shifted)
+  position; run aborts on any failure.
+
+### CHECKPOINT 1 — open (awaiting approval before adapters/scoring)
+Open decisions carried to the user: (a) headline choice for TAB/Wiki (QUASI-scoped DEM+MISC
+recommended, QUASI-all beside it); (b) whether PERSON_SOCIAL_RELATION counts as DialogPII
+indirect gold (headline-without recommended, with-it beside); (c) confirm the three sample
+sizes. No adapter/scoring code written yet.
