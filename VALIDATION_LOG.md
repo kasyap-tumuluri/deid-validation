@@ -248,8 +248,30 @@ before seeing results.
 - **Integrity guard:** every gold value asserted an exact substring at its (offset-shifted)
   position; run aborts on any failure.
 
-### CHECKPOINT 1 — open (awaiting approval before adapters/scoring)
-Open decisions carried to the user: (a) headline choice for TAB/Wiki (QUASI-scoped DEM+MISC
-recommended, QUASI-all beside it); (b) whether PERSON_SOCIAL_RELATION counts as DialogPII
-indirect gold (headline-without recommended, with-it beside); (c) confirm the three sample
-sizes. No adapter/scoring code written yet.
+### CHECKPOINT 1 — CLOSED (approved 2026-07-09). Decisions locked as pre-registered:
+- (a) TAB/Wiki headline = **QUASI-scoped (DEM+MISC)**, QUASI-all reported beside it.
+- (b) DialogPII **PERSON_SOCIAL_RELATION excluded from headline**, dual-reported beside.
+- (c) Sample sizes confirmed: TAB 100/127, Wiki 200/553, DialogPII full EN × 2 variants,
+  seed 42, single draw.
+- TAB/Wiki annotators = **UNION** (biases recall down). NO_MASK not loaded (overlap → FP).
+
+### Step 3 — adapters built + integrity guard passed (2026-07-09, commit `718a240`)
+One adapter per corpus in `validation/` (`adapter_echr.py` shared TAB+Wiki, `adapter_dialogpii.py`),
+plus `mapping_stage2.py` (rubric mirror), `stage2_core.py` (Gold/Doc, de-dup, chunking,
+integrity guard, Transcript builder), `runner_stage2.py` (examples mode). `pipeline_shim.py`
+additively re-exports frozen `detect_indirect` + `detect_llm`; `vendor/pipeline` unchanged.
+- **Integrity guard passed on all four loads**, 0 offset mismatches, 0 docs chunked:
+  TAB 4,153 / Wiki 2,088 / DialogPII-orig 835 / DialogPII-asr 816 gold substrings verified.
+- **Rubric gap resolved + user-approved ("keep it"):** during the QUASI-scoped run, an
+  out-of-scope QUASI span (QUASI-PERSON/DATETIME/etc.) is loaded `category="direct"`
+  (precision-protected, extends the DIRECT clause) — a detector overlapping it is neither
+  TP nor FP. This is the kept reading; the FP-eligible alternative was declined.
+
+### CHECKPOINT 2 — NEXT GATE (Step 4 authorized 2026-07-09, not yet run)
+Step 4 = the scored run: frozen `detect_indirect` + `detect_llm` per chunk on every sampled
+doc, frozen overlap scorer, per-corpus/per-variant recall+precision with raw per-type counts
+and pre/post-dedup denominators, rules-vs-LLM side by side. Raw outputs → git-ignored
+`output/`; committed log gets identifier-span excerpts only. ≈594 local inferences ≈ ~2.5–3 h,
+localhost Ollama (`llama3.1:8b`, temp 0) — **no text leaves the machine.** User has approved
+crossing into Step 4 (smoke-test Ollama first). **At the STOP: report numbers exactly as they
+come out. Propose no fixes, no re-runs, no sample extensions, no prompt/rule changes.**
