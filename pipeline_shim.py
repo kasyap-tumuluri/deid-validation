@@ -36,7 +36,13 @@ if PIPELINE_SRC not in sys.path:
 
 # Re-export the frozen symbols the validation harness is allowed to use.
 # Layer 1 uses the DIRECT detector (`detect`) and the overlap-based scorer only.
+# Layer 2 (Stage 2) adds the INDIRECT path, imported equally unchanged:
+#   * `detect_indirect` — the frozen regex/spaCy rules
+#   * `detect_llm`      — the frozen llama3.1:8b prompt, temp 0, num_ctx 4096, via
+#                         localhost Ollama. No text leaves the machine.
 from detectors import Span, detect  # noqa: E402  (frozen; import after path insert)
+from indirect_detectors import detect_indirect  # noqa: E402  (frozen)
+from llm_detector import detect_llm  # noqa: E402  (frozen)
 from scoring import (  # noqa: E402
     FalsePositive,
     Miss,
@@ -52,6 +58,8 @@ __all__ = [
     "PIPELINE_SRC",
     "Span",
     "detect",
+    "detect_indirect",
+    "detect_llm",
     "score",
     "score_overall",
     "occurrences",
