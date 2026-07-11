@@ -152,52 +152,88 @@ def load_preds(name: str) -> dict:
 
 def _cache_fn(docs, preds: dict, which: str):
     """Cache-backed detect_fn keyed by transcript text — lets the FROZEN scorer run
-    unchanged over predictions computed in the dump phase. which in {rules,llm,combined}."""
+    unchanged over predictions computed in the dump phase. which in {rules,llm,combined}.
+
+    A doc with no predictions (frozen detect_llm timed out) is simply absent from the
+    cache, so the returned fn yields [] for it — every gold in that doc becomes a miss.
+    That is the faithful "the pipeline produced nothing here" read; the caller decides
+    whether such docs are IN the scored set (timeout_as_miss) or dropped (excluded).
+    """
     cache = {}
     for d in docs:
+        if d.id not in preds:
+            continue
         rules, llm = preds[d.id]
         cache[d.text] = {"rules": rules, "llm": llm, "combined": rules + llm}[which]
     return lambda text: cache.get(text, [])
 
 
-def report_corpus(name: str, docs, framings) -> dict:
-    preds = load_preds(name)
-    missing = [d.id for d in docs if d.id not in preds]
-    if missing:
-        raise SystemExit(f"[{name}] {len(missing)} sampled docs have no predictions "
-                         f"(e.g. {missing[:3]}) — dump did not finish. Re-run `dump`.")
+def _detector_block(res) -> dict:
+    return {
+        "recall": res.recall, "precision": res.precision,
+        "tp": res.tp, "fn": res.fn, "fp": res.fp,
+        "by_type": {t: [res.by_type_hit.get(t, 0), res.by_type_total[t]]
+                    for t in sorted(res.by_type_total)},
+        "misses": [[m.transcript_id, m.text, m.type] for m in res.misses],
+        "false_positives": [[f.transcript_id, f.text, f.source]
+                            for f in res.false_positives],
+    }
 
+
+def _score_set(docs, preds, framings) -> dict:
+    """Run the FROZEN scorer over one doc set, for every framing and detector."""
     fns = {w: _cache_fn(docs, preds, w) for w in ("rules", "llm", "combined")}
-    out = {"corpus": name, "docs": len(docs), "framings": {}}
+    out = {}
     for fname, keep in framings():
         transcripts = to_transcripts(docs, keep)
         n_gold = sum(1 for t in transcripts for i in t.identifiers if i.category == "indirect")
-        fr = {"indirect_gold": n_gold, "detectors": {}}
-        for w, fn in fns.items():
-            res = score(transcripts, fn, "indirect")
-            fr["detectors"][w] = {
-                "recall": res.recall, "precision": res.precision,
-                "tp": res.tp, "fn": res.fn, "fp": res.fp,
-                "by_type": {t: [res.by_type_hit.get(t, 0), res.by_type_total[t]]
-                            for t in sorted(res.by_type_total)},
-                "misses": [[m.transcript_id, m.text, m.type] for m in res.misses],
-                "false_positives": [[f.transcript_id, f.text, f.source]
-                                    for f in res.false_positives],
-            }
-        out["framings"][fname] = fr
+        out[fname] = {
+            "indirect_gold": n_gold,
+            "detectors": {w: _detector_block(score(transcripts, fn, "indirect"))
+                          for w, fn in fns.items()},
+        }
     return out
+
+
+def report_corpus(name: str, docs, framings) -> dict:
+    """Two variants, computed side by side, differing ONLY in whether the frozen-timeout
+    docs are in the scored set:
+      timeout_as_miss — all sampled docs; a timed-out doc contributes empty predictions,
+                        so every indirect gold in it is a false negative (strict/faithful).
+      excluded        — timed-out docs dropped from the denominator entirely.
+    The scorer, detectors, and gold are identical in both; only the doc set changes.
+    """
+    preds = load_preds(name)
+    missing = [d.id for d in docs if d.id not in preds]
+    have = [d for d in docs if d.id in preds]
+    return {
+        "corpus": name,
+        "docs_sampled": len(docs),
+        "docs_with_preds": len(have),
+        "timeout_docs": missing,
+        "timeout_as_miss": _score_set(docs, preds, framings),
+        "excluded": _score_set(have, preds, framings),
+    }
 
 
 def _print_summary(results) -> None:
     for r in results:
-        print(f"\n{'=' * 72}\n{r['corpus']}  ({r['docs']} docs)\n{'=' * 72}")
-        for fname, fr in r["framings"].items():
+        to = r["timeout_docs"]
+        tail = f"  timeouts={len(to)} [{', '.join(to)}]" if to else "  timeouts=0"
+        print(f"\n{'=' * 78}\n{r['corpus']}  sampled={r['docs_sampled']} "
+              f"with_preds={r['docs_with_preds']}{tail}\n{'=' * 78}")
+        for fname in r["timeout_as_miss"]:
             head = " <- HEADLINE" if fname in ("quasi_scoped", "headline_no_psr") else ""
-            print(f"  [{fname}]  indirect gold = {fr['indirect_gold']}{head}")
+            am, ex = r["timeout_as_miss"][fname], r["excluded"][fname]
+            print(f"  [{fname}]{head}   gold: as_miss={am['indirect_gold']} "
+                  f"excluded={ex['indirect_gold']}")
             for w in ("rules", "llm", "combined"):
-                d = fr["detectors"][w]
-                print(f"      {w:9s} recall={d['recall']:.3f} ({d['tp']}/{d['tp'] + d['fn']})"
-                      f"  precision={d['precision']:.3f} (fp={d['fp']})")
+                a, e = am["detectors"][w], ex["detectors"][w]
+                print(f"      {w:9s} "
+                      f"as_miss R={a['recall']:.3f} ({a['tp']}/{a['tp'] + a['fn']}) "
+                      f"P={a['precision']:.3f}"
+                      f"  |  excluded R={e['recall']:.3f} ({e['tp']}/{e['tp'] + e['fn']}) "
+                      f"P={e['precision']:.3f}")
 
 
 def main() -> None:
