@@ -267,11 +267,110 @@ additively re-exports frozen `detect_indirect` + `detect_llm`; `vendor/pipeline`
   (precision-protected, extends the DIRECT clause) — a detector overlapping it is neither
   TP nor FP. This is the kept reading; the FP-eligible alternative was declined.
 
-### CHECKPOINT 2 — NEXT GATE (Step 4 authorized 2026-07-09, not yet run)
+### Step 4 authorized 2026-07-09; scored run completed 2026-07-10
 Step 4 = the scored run: frozen `detect_indirect` + `detect_llm` per chunk on every sampled
-doc, frozen overlap scorer, per-corpus/per-variant recall+precision with raw per-type counts
-and pre/post-dedup denominators, rules-vs-LLM side by side. Raw outputs → git-ignored
-`output/`; committed log gets identifier-span excerpts only. ≈594 local inferences ≈ ~2.5–3 h,
-localhost Ollama (`llama3.1:8b`, temp 0) — **no text leaves the machine.** User has approved
-crossing into Step 4 (smoke-test Ollama first). **At the STOP: report numbers exactly as they
-come out. Propose no fixes, no re-runs, no sample extensions, no prompt/rule changes.**
+doc, frozen overlap scorer, per-corpus/per-variant recall+precision with raw per-type counts,
+rules-vs-LLM side by side. Raw outputs → git-ignored `output/stage2/` (`results.json` +
+per-corpus `*_preds.jsonl`); committed log gets identifier-span excerpts only. Run harness:
+`validation/score_stage2.py` (`dump` = resumable localhost-Ollama inference dump;
+`report` = frozen scorer over cached predictions — scorer/detectors/prompt/model unchanged,
+predictions fed in via a text-keyed cache). All inference localhost Ollama (`llama3.1:8b`,
+temp 0, `num_ctx=4096`, frozen `TIMEOUT_S=120`) — **no text left the machine.**
+
+### Results (Step 4, 2026-07-10) — reported as-is, no verdict-tuning
+
+**Headline = the `excluded` variant** (timed-out docs dropped from the denominator), because
+a 120 s frozen-timeout is an *operational* failure, not a *detector* miss — folding it into
+recall would conflate two different failures. The strict `timeout_as_miss` variant (timed-out
+doc contributes empty predictions → all its gold becomes FN) is reported beside every number;
+the two differ by **≤1.6 pp** everywhere, so the treatment is nearly moot. **Combined
+detector** = `detect_indirect` ∪ `detect_llm`. Recall is type-agnostic overlap (any prediction
+overlapping a gold = hit), same frozen scorer as Layers 1–3.
+
+| Corpus | Headline framing | Combined recall (excluded ‖ as_miss) | LLM-only | Rules-only | Precision | Timeouts |
+|--------|------------------|:---:|:---:|:---:|:---:|:---:|
+| **TAB** (ECHR) | QUASI-scoped (DEM+MISC) | **0.536** (314/586) ‖ 0.521 (314/603) | 0.473 | 0.249 | 0.388 | 2 |
+| **Wiki bios** | QUASI-scoped (DEM+MISC) | **0.681** (380/558) ‖ 0.681 | 0.640 | 0.192 | 0.456 | 0 |
+| **DialogPII-orig** | no-PSR (AGE+OCC+MISC) | **0.637** (256/402) ‖ 0.621 (256/412) | 0.597 | 0.117 | 0.261 | 2 |
+| **DialogPII-ASR** | no-PSR (AGE+OCC+MISC) | **0.623** (253/406) ‖ 0.613 (253/413) | 0.576 | 0.121 | 0.244 | 2 |
+
+**QUASI-all / with-relations (faithful full-taxonomy denominator, combined, excluded):**
+TAB **0.273** (1093/3998) P=0.688; Wiki **0.635** (1326/2088) P=0.745; DialogPII-orig
+**0.509** (409/803) P=0.361; DialogPII-ASR **0.516** (410/794) P=0.343. (The TAB collapse to
+27% is confound #2 in action — 92% of TAB's QUASI is DATETIME/PERSON/ORG/LOC/CODE the detector
+is told not to return; Wiki barely moves because its non-scoped QUASI is mostly PERSON, which
+the LLM returns anyway.)
+
+**Per-type recall (headline framing, excluded, combined detector; raw counts):**
+
+| Corpus | Type | Recall |
+|--------|------|:---:|
+| TAB | DEM (age/nationality/gender/etc.) | 0.70 (224/321) |
+| TAB | MISC | 0.34 (90/265) |
+| Wiki | DEM | 0.85 (160/189) |
+| Wiki | MISC | 0.60 (220/369) |
+| DialogPII-orig | AGE | 0.77 (68/88) |
+| DialogPII-orig | OCCUPATION | 0.59 (178/301) |
+| DialogPII-orig | OTHER_QUASI | 0.77 (10/13) |
+| DialogPII-asr | AGE | 0.84 (69/82) |
+| DialogPII-asr | OCCUPATION | 0.56 (175/312) |
+| DialogPII-asr | OTHER_QUASI | 0.75 (9/12) |
+
+**Headline finding — the authorship caveat is killed with a real number.** External indirect
+recall lands at **~52–68%** (combined, headline scope) across four someone-else-annotated
+corpora, vs the feasibility test's **89.8%** on the author's own synthetic oblique corpus.
+The differentiator (indirect / quasi-identifier detection via a local LLM) now has a number
+measured on data the author did not write or score. It is materially lower than the internal
+figure — reported as-is, not a bug.
+
+**Systematic patterns (do NOT fix — Layer 2 is measurement):**
+1. **The LLM does essentially all the work.** Rules-only recall is **11–25%** everywhere;
+   the LLM lifts it to 52–68%. `detect_indirect` (the frozen regex/rule path) is not a
+   meaningful indirect detector on external prose — nearly the entire signal is the local LLM.
+2. **AGE is the strongest quasi-type** (0.77–0.84, register-matched DialogPII speech);
+   **OCCUPATION is middling** (0.56–0.59); **MISC is the weakest** (0.34 TAB / 0.60 Wiki).
+   The TAB MISC 0.34 is the single lowest scoped-type number.
+3. **Third-person / multi-person penalty (confound #1, now quantified).** TAB (third-person,
+   multi-party court prose) scores lowest (0.536); Wiki (third-person biography) 0.681;
+   DialogPII (first-person spoken, the register the prompt targets) 0.62–0.64 despite its
+   thinner taxonomy. The framing mismatch shows up in the numbers as pre-registered.
+4. **DialogPII precision is low (0.24–0.26)** — the LLM over-returns on spoken dialogue
+   (relationship words, generic role nouns) that DialogPII does not annotate as PII. TAB/Wiki
+   precision (0.39–0.46) is higher because their broader QUASI gold absorbs more predictions.
+   Precision is not the gating metric (recall is the dangerous error) and is a lower bound
+   here (NO_MASK spans not loaded → real-but-unannotated hits count as FP).
+5. **ASR vs original is ~flat** (0.623 vs 0.637 combined) — transcription noise did not
+   materially move indirect recall.
+
+**Operational finding — the frozen `detect_llm` cannot finish its longest inputs.** 6 of 594
+docs hit the frozen 120 s Ollama ceiling across 3 attempts and produced no output:
+TAB `001-59527`, `001-92767`; DialogPII-orig `grouptherapy#3`, `grouptherapy#7`; DialogPII-asr
+`billing#8`, `grouptherapy#3`. 588/594 docs have predictions. This is a real property of the
+frozen pipeline at `TIMEOUT_S=120`, reported — **not fixed** (raising the timeout would edit
+the frozen pipeline). Its effect on recall is bounded by the two-variant report above (≤1.6 pp).
+
+**Interpretation caveats (honest bounds, from the pre-registered confounds):**
+- **Numbers are NOT comparable to TAB's published recall** (confound #4: entity-level
+  micro-averaged over annotators vs our frozen span-overlap, type-agnostic scorer).
+- **QUASI-scoped is the honest headline, not QUASI-all** — but it is a *narrowing to the
+  detector's declared scope*, pre-registered and dual-reported, not a silent cherry-pick.
+- **Recall is biased downward** (TAB/Wiki gold = UNION across annotators, the hardest bar).
+- **Precision is a lower bound** (NO_MASK not loaded; excluded-but-real spans → FP).
+
+**The read (stored next to the number).** The differentiator survives external validation as
+a *real but weaker* effect: the local LLM independently recovers **half to two-thirds** of
+someone-else's quasi-identifier labels, in the honest direction on every bias (UNION gold,
+downward-biased recall, scope narrowed to declared coverage). It is not the 90% of the
+in-house synthetic set — that gap **is** the caveat this repo existed to expose, now exposed
+with a number. Two things are cleanly separated by the data: (a) the LLM carries the entire
+indirect signal (rules ~0), and (b) recall tracks register — best on first-person speech the
+prompt targets, worst on multi-person third-person court prose.
+
+### CHECKPOINT 2 — CLOSED (2026-07-10). Numbers reported exactly as they came out.
+No fixes proposed, no re-runs, no sample extensions, no prompt/rule changes. `feasibility-v1`
+intact (`cdc714aa46dd18fbbb0ede78f310e6e05b8da7e7`), `vendor/pipeline` unedited; all Step 4
+adaptation lives in `validation/score_stage2.py`. Raw predictions + full miss/FP lists in
+git-ignored `output/stage2/`. **External validation of both detector paths is now complete:
+Layer 1 (direct) + Layer 2 (indirect) both have external, someone-else-labeled numbers.**
+Queued for a post-validation v2 (does NOT jump the line): the Pile-A direct-regex gaps
+(Layer 1) and — if pursued — the indirect gaps named above, each with its own before/after.
