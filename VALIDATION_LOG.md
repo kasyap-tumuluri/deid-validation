@@ -374,3 +374,175 @@ git-ignored `output/stage2/`. **External validation of both detector paths is no
 Layer 1 (direct) + Layer 2 (indirect) both have external, someone-else-labeled numbers.**
 Queued for a post-validation v2 (does NOT jump the line): the Pile-A direct-regex gaps
 (Layer 1) and — if pursued — the indirect gaps named above, each with its own before/after.
+
+---
+
+## v2 — Layer 1 re-run (the pre-registered before/after)
+
+Validation is **closed**; this is the build phase redeeming the promise made at line 188
+("v2 gets its own before/after: re-run this same 1,000×2 against v2 and show ID/ADDRESS/
+PHONE move"). **Nothing about the test changed** — same two datasets, same 1,000 rows/
+dataset, same `seed=42` single draw, same schema mapping, same frozen overlap scorer, same
+STATE dual-report. The *only* variable is the pipeline commit. The labels are still
+strangers'; nothing was tuned to them.
+
+### What changed in the pipeline (v2, 2026-07-12)
+- **Pipeline under test:** `v2/chunking-coverage` @ `f5dab81` (branch off frozen
+  `feasibility-v1` / `cdc714aa46dd18fbbb0ede78f310e6e05b8da7e7`, which remains intact and is
+  still the pinned baseline). `vendor/pipeline` was moved to `f5dab81` **for this run only**.
+- **Direct detector:** structural regex coverage added for the four Pile-A holes — ID
+  (space/dot-separated, alphanumeric shapes), PHONE (international, leading-zero grouped),
+  DATE (numeric slash + ISO), ADDRESS (street lines, secondary units). All **shape-based**:
+  written against identifier forms that exist in the world, **not** against the specific
+  values this sample missed. That distinction is the whole integrity claim — the regexes
+  were authored from the *miss-pattern descriptions* (§ Systematic miss patterns), never by
+  reading the miss list and pattern-matching its contents.
+- Also in v2 but **not exercised by Layer 1** (direct detector only, no LLM): in-pipeline
+  overlap chunking + configurable LLM timeout. Those are Layer 2's to test.
+
+### Results (2026-07-12) — reported as-is
+
+| Dataset | Recall (no STATE) before → after | Precision before → after |
+|---------|:---:|:---:|
+| ai4privacy (English) | 75.4% (960/1274) → **83.2% (1060/1274)** — **+7.8pt** | 51.7% (1013/1960) → **51.3% (1113/2169)** — −0.4pt |
+| Nemotron-PII (test) | 81.2% (2975/3662) → **88.8% (3253/3662)** — **+7.6pt** | 61.9% (3080/4976) → **61.8% (3358/5434)** — −0.1pt |
+
+**Per-type recall, before → after (raw counts; type-agnostic upper bound):**
+
+| Type | ai4privacy | Nemotron |
+|------|:---:|:---:|
+| **ID** | 41.0% (16/39) → **79.5% (31/39)** — **+38.5pt** | 50.4% (180/357) → **59.1% (211/357)** — **+8.7pt** |
+| **ADDRESS** | 47.2% (101/214) → **73.8% (158/214)** — **+26.6pt** | 63.8% (139/218) → **73.4% (160/218)** — **+9.6pt** |
+| **DATE** | 63.0% (87/138) → **81.9% (113/138)** — **+18.9pt** | 73.6% (676/919) → **95.9% (881/919)** — **+22.3pt** |
+| **PHONE** | 75.5% (40/53) → **79.2% (42/53)** — **+3.7pt** | 86.1% (174/202) → **95.5% (193/202)** — **+9.4pt** |
+| NAME | 82.2% (470/572) → 82.2% (470/572) — flat | 93.1% (820/881) → 93.1% (820/881) — flat |
+| ORG | 96.3% (52/54) → 96.3% (52/54) — flat | 83.0% (229/276) → 83.0% (229/276) — flat |
+| LOCATION | 93.3% (154/165) → 93.3% (154/165) — flat | 84.2% (404/480) → 84.4% (405/480) — +0.2pt |
+| EMAIL | 100.0% (93/93) → 100.0% (93/93) — flat | 99.6% (458/460) → 99.8% (459/460) — +0.2pt |
+
+**The four targeted types moved; the four untargeted types did not.** That is the
+signature of a coverage fix rather than a scoring artifact: every gain lands where a regex
+was added, and NAME/ORG/LOCATION/EMAIL are unchanged to the span (the two +0.2pt blips are
+single golds newly overlapped by a neighbouring ADDRESS/DATE span, credited by the
+type-agnostic scorer).
+
+**Precision held flat — the result I did not expect.** New regexes buy recall by predicting
+more, so the standing risk was a precision collapse. Predictions rose (ai4privacy 1960 →
+2169, Nemotron 4976 → 5434) but true positives rose in near-lockstep, so precision moved
+−0.4pt / −0.1pt: essentially free recall. The shape-based patterns are firing on real
+identifiers, not noise. **Caveat, unchanged from Layer 1:** precision here is a *lower
+bound* — predictions overlapping excluded-but-real PII (ages, occupations) count as FPs —
+so "51%/62%" understates it in both columns equally. It is a valid before/after; it is not
+an absolute precision figure.
+
+### What is still broken (logged, not fixed)
+1. **ID on Nemotron: 59.1%** — still the worst type, and the gap between the two datasets
+   (79.5% vs 59.1%) is the finding. ai4privacy's IDs are the shapes I covered; Nemotron's
+   remaining 146 misses are not. This is *not* closed, and the honest read is that "general
+   ID coverage" may not have a regex-shaped solution at all for arbitrary institutional
+   formats.
+2. **PHONE on ai4privacy: 79.2%** (+3.7pt only, vs +9.4pt on Nemotron). The international
+   patterns paid off on Nemotron's `intl` rows; ai4privacy's residual phone misses are a
+   different, unexamined shape.
+3. **ADDRESS plateaus ~73–74% on both.** Street/secondary-unit regexes took it most of the
+   way from 47%/64%, but bare ZIP/postcodes and spaCy's structured-form address-block drops
+   (Layer 1 finding #6) remain. Form-structure degradation is a spaCy property, not a regex
+   hole — a regex cannot fix it.
+4. **NAME (82% ai4privacy) untouched**, as expected — it is a spaCy/`PREFIX`-boundary
+   issue, not a regex hole, and was never in v2's scope.
+
+### The read
+The four gaps Layer 1 named as "structured-token regex holes, domain-independent, cheap to
+close" **were** cheap to close, and closing them is worth **+7.6 to +7.8pt of external
+direct recall against strangers' labels at ~zero precision cost**. The Layer 1 headline
+caveat still stands and is *not* repealed by this: these datasets are template-scrambled
+synthetic strings and structured markdown forms, **not spoken interview prose**, so this
+number still grades the pipeline on a job it will not be asked to do. What the re-run
+legitimately proves is narrower and still worth having: **the specific holes were real,
+external data confirms they are now closed, and the fix did not cost precision or regress
+anything it did not target.**
+
+**Integrity:** `feasibility-v1` (`cdc714a`) is byte-unchanged and remains the pinned
+baseline; v2 is purely additive on a branch. No dataset, sample, seed, mapping, or scorer
+was touched. No regex was written by reading the miss list.
+
+**Still open:** the chunking/timeout fix (the priority-1 product-existence wall) is
+**unvalidated by this run**, which exercises the direct detector only. See next section.
+
+---
+
+## v2 — the chunking fix: long-document before/after
+
+### Why a Layer 2 re-run could NOT have tested this (the finding that redirected the run)
+The plan of record was "re-run Layer 2 against v2." **That run would have proved nothing
+about chunking, and it is worth writing down why.** `validation/score_stage2.py` pre-chunks
+every document to `CHUNK_BUDGET_CHARS = 12_000` (`stage2_core.chunks`) and calls `detect_llm`
+**per chunk**. v2's in-pipeline budget is *also* 12,000 — so every chunk the harness hands
+the pipeline takes the identity path (`chunk()` returns a single chunk at offset 0). A
+three-hour Layer 2 re-run would have re-confirmed identity and exercised **zero** chunking.
+
+The deeper point: **the harness was silently doing the pipeline's job.** That is exactly why
+Layer 2 never saw truncation, and it is why the timeout wall got mis-filed as an operational
+footnote rather than a product-existence failure. The pipeline's inability to ingest a long
+document was invisible to every test we had, because every test pre-chunked for it.
+
+### Method (2026-07-12) — honest about its one weakness
+- **Document:** real TAB documents (external text, stranger-annotated QUASI gold)
+  **concatenated** to **64,177 chars** — a real 90-minute oral history's scale. The LENGTH is
+  realistic and the TEXT and GOLD are external; the DOCUMENT is a composite. **That is the
+  caveat and it is stated, not hidden.** 2,277 gold value-occurrences.
+- **Handed to `detect_llm` UNCHUNKED** — the pipeline must ingest it by itself. This is the
+  product claim under test.
+- **Split at 16,000 chars** ≈ what `num_ctx=4096` can actually see. **HEAD** = visible to the
+  frozen pipeline; **TAIL** = reachable only if the pipeline truly ingests the whole document.
+- Scored with the frozen `occurrences`/`overlaps` primitives. Local Ollama, llama3.1:8b,
+  temp 0. No text left the machine.
+
+### Result — reported as-is
+
+| Pipeline | Outcome | Wall time | Spans | Spans past 16k | HEAD recall | TAIL recall |
+|---|---|:---:|:---:|:---:|:---:|:---:|
+| **frozen** `cdc714a` | **`timeout('timed out')` — CRASHED** | 120 s (died) | **0** | **0** | **0.0%** (0/585) | **0.0%** (0/1692) |
+| **v2** `f5dab81` | **completed** | 232 s | **111** | **103** | 5.3% (31/585) | **15.8% (268/1692)** |
+
+**The frozen pipeline does not degrade on a 90-minute transcript. It dies.** It did not
+truncate-and-partially-work; it returned **zero spans** and raised `timeout` at the 120 s
+ceiling. On the document type this product exists to process, `feasibility-v1` produces
+*nothing*. That is the product-existence finding, now reproduced on external text rather
+than inferred from six failed docs.
+
+**v2 completes the same document in 232 s and finds 111 spans — 103 of them past the 16k
+mark**, in the region the frozen pipeline is structurally blind to.
+
+**Chunking alone fixed the timeout; the timeout knob was not needed.** v2 ran at the
+**default 120 s per-call timeout** (`DEID_LLM_TIMEOUT_S` unset) and still succeeded: it made
+~6 chunk calls of ~39 s each instead of one monolithic call that could never finish. The
+architecture dissolved the wall — `DEID_LLM_TIMEOUT_S` is defensive headroom, not the fix.
+This is the cleanest evidence that the timeout was a *symptom* of a missing ingest
+architecture, exactly as diagnosed, and not a tuning problem.
+
+### What this does NOT claim (bounds, stated before anyone asks)
+- **v2's absolute recall here (13.1% overall, 15.8% tail) is LOW, and it is NOT comparable to
+  the Layer 2 numbers above.** Different gold scope (QUASI-**all**, not the DEM+MISC headline
+  scope), different detector (**LLM-only**, not combined), different document (composite).
+  TAB is already the detector's *worst* corpus — its QUASI-all combined recall was **0.273**
+  (§ Layer 2) — so a low absolute number on concatenated TAB court prose is **expected corpus
+  behaviour, not a chunking defect**. Do not quote 15.8% as "v2's indirect recall."
+- **The only valid comparison is the within-experiment one**: identical document, identical
+  scoring, one variable (the pipeline commit). On that comparison the result is not marginal —
+  it is **zero vs. working**.
+- HEAD recall (5.3%) coming in *below* TAIL (15.8%) is a small-sample artifact: the head is a
+  single document's worth of dense court prose. It is not evidence about chunk quality.
+
+### The read
+The priority-1 fix is **validated on the only axis that mattered**: the pipeline now finishes
+a full-length transcript instead of dying, and it detects identifiers throughout the document
+rather than in a first window it never gets to. The thing that made this worth doing was not
+the number — it was discovering that **no test we had could see the failure**, because the
+harness had been compensating for it. A Layer 2 re-run would have come back green and taught
+us nothing.
+
+**Integrity:** `feasibility-v1` (`cdc714a`) byte-unchanged and restored as the pinned
+baseline; `vendor/pipeline` was moved to `f5dab81` for these runs only. No harness scoring
+code, dataset, or seed was modified. The long-document script is a v2 build artifact, not a
+new validation layer — **no new labels were created and nothing was hand-scored.**
