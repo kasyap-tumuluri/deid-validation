@@ -1,12 +1,20 @@
 # --- Downloaded datasets: DATA AT REST, never committed ---
 # Public PII datasets are downloaded once and scored locally; their text never
 # leaves the machine and is not checked into version control.
-data/
+data/*
 *.arrow
 *.parquet
 *.jsonl
 .cache/
 huggingface/
+
+# EXCEPTION: the held-out manifest. It is document IDs + SHA-256 hashes ONLY — no
+# transcript text — and it is the PRE-REGISTRATION of the sealed evaluation sample.
+# An uncommitted pre-registration proves nothing, so this one file is tracked.
+# The carve-out is exactly one file; everything else under data/ stays ignored.
+!data/holdout/
+data/holdout/*
+!data/holdout/holdout_manifest.json
 
 # --- Python ---
 .venv/
