@@ -696,3 +696,28 @@ This is now the dominant open cost, and it lands squarely on the reviewer UX.
   source data, not a detector miss.
 * Precision remains understated by construction (spans overlapping EXCLUDED classes count as
   false positives), as noted in Layer 1.
+
+---
+
+## ⚠️ WHICH PIPELINE SHA PRODUCED WHICH NUMBER (read before reproducing anything)
+
+**`vendor/pipeline` is pinned to `cdc714a` (`feasibility-v1`) and is NOT being bumped.** A
+fresh clone therefore reproduces the **FROZEN BASELINE** numbers — *not* the v2/v2.1 results
+below. The v2 and v2.1 runs were executed against a **temporary, uncommitted** submodule
+pointer (and, for the final fix, against the live pipeline working tree). If a clone's output
+disagrees with a v2.1 number here, **the clone is not wrong and the log is not wrong — they
+are different pipelines.**
+
+| Number in this log | Pipeline SHA | Reproduces from a fresh clone? |
+|---|---|---|
+| Layer 1 direct recall **75.4%** (ai4privacy) / **81.2%** (nemotron) | `cdc714a` `feasibility-v1` | **yes** — this is the pinned submodule |
+| Stage 2c indirect **89.8%** (oblique corpus) | `cdc714a` `feasibility-v1` | **yes** |
+| Long-document ingest: **timeout, 0 spans** | `cdc714a` `feasibility-v1` | **yes** |
+| Long-document ingest: **completed, 111 spans, 232 s** | `f5dab81` (v2) | no — temporary pointer |
+| v2 Layer 1 re-run **83.2%** / **88.8%** (dev) | `f5dab81` (v2) | no — temporary pointer |
+| **Held-out 87.5% / 93.4%**, dev 86.6% / 94.6%, ID 99.3%, ADDRESS 85.7/89.1, precision 43.7% / 55.1% | **`3cb56cf` (tag `v2.1`)** | **no** — run against the live working tree |
+
+To reproduce the v2.1 held-out result deliberately, point `vendor/pipeline` at `3cb56cf`
+(tag `v2.1`) for that run only. **Do not commit that pointer**: the pinned baseline is what the
+frozen-pipeline integrity claim rests on, and bumping it silently would make every earlier
+number in this log unreproducible.
