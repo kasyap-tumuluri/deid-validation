@@ -627,3 +627,72 @@ in the current stack supports it, and the differentiator must be described accor
 **Integrity:** no pipeline code was modified. The combination pass is a scratchpad experiment,
 deliberately NOT added to `src/` — putting it there would imply we had built the feature. No
 new labels were created; the gold `combo_group` assignments already existed in the fixtures.
+
+---
+
+## v2 — ID/ADDRESS fix, scored on the SEALED held-out sample (the one-shot number)
+
+### The discipline (fixed before the fix)
+The seed-42 Layer 1 sample was **spent**: its miss list had been read. Tuning regexes against
+it would have turned external validation into training and silently rebuilt the authorship
+caveat this repo exists to kill. So, **before a single regex was touched** (commit `e0e5e2a`):
+
+* seed-42 (n=1000/dataset) re-designated the **DEV** set — read it, tune against it, freely;
+* a **disjoint held-out** set (`holdout_seed=20260712`, n=1000/dataset) drawn from the
+  complement and committed as a manifest of ids + hashes. The commit is the pre-registration.
+* Held-out scored **exactly once**, after the fix was final. No second draw.
+
+**Finding, caught by the disjointness assertion:** Nemotron's `uid` is an **entity** id, not a
+document id — 100,000 rows carry only 50,000 uids, each appearing twice as two documents about
+the **same synthetic person** (same DOB, overlapping PII, different prose). A row-level
+complement would have put twins of tuned-on documents into the "held-out" set. The complement
+is therefore taken over **entities**: 1,990 Nemotron rows barred (1,000 spent + 990 twins).
+
+### The fix (world-shapes, not observed values)
+* **ID** — alpha-prefix + **one** hyphen + digits (`MRN-2356789`); the old pattern demanded two
+  hyphens, so this very common record-number shape was *entirely uncovered*. Plus hyphenated
+  alphanumeric code groups; single tokens mixing letters and digits; long bare digit runs; and
+  **zero-padded** runs (the padding is the shape — `007641` is an identifier, `7641` is a number).
+* **ADDRESS** — compass directionals and ordinal street names (`266 N Grand Canyon Blvd`,
+  `173 N 40th St`) both broke the old street pattern; a much wider suffix set; and **US ZIP /
+  ZIP+4, which had no regex at all**.
+* **Nesting rule** — a *fragment* of an identifier is not an identifier. The generic shapes were
+  matching inside richer spans (the `0142` tail of a phone, the `marsh88` local-part of an
+  email, the `04471` half of a case number). Contained spans of a different type are dropped.
+  Structural, not tuned to any value.
+
+### The number (held-out, n=1000/dataset, scored once)
+
+| dataset | recall (no STATE) | precision | ID | ADDRESS |
+|---------|:---:|:---:|:---:|:---:|
+| ai4privacy | **87.5%** | 43.7% | 100.0% | 85.7% |
+| nemotron   | **93.4%** | 55.1% |  99.3% | 89.1% |
+
+For reference, dev (the tuned-against split) gave 86.6% and 94.6%. **Held-out tracks dev within
+about a point in both directions** — the gain generalises; it is not memorisation. That
+agreement is the entire payoff of having reserved the sample, and it is the one thing a
+tune-and-report-the-same-sample workflow could never have told us.
+
+Baseline for comparison (v2 before this fix, on dev): ai4privacy 83.2%, nemotron 88.8%, with
+ID at 59.1% on Nemotron and ADDRESS plateaued around 73% on both.
+
+### PRECISION FELL, AND THAT IS A DELIBERATE TRADE
+51.3% → 43.7% (ai4privacy) and 61.8% → 55.1% (nemotron). The ZIP and reference-code shapes
+genuinely fire on non-PII text; the containment rule recovered only a fraction of that. It was
+kept anyway, on two grounds: ZIP codes **are** identifiers under HIPAA Safe Harbor, and this
+project is **recall-first** — a miss is a privacy breach, a false positive is reviewer work.
+This is now the dominant open cost, and it lands squarely on the reviewer UX.
+
+### Honest caveats
+* **Per-type recall is an upper bound.** The frozen scorer's recall is **type-agnostic** (any
+  overlap counts as a hit), so a broad ZIP pattern can hit an ID gold while labelling it
+  ADDRESS. ID at ~100% should be read as "the span was caught", not "caught and typed right".
+  The overlap-vs-right-type gap remains unmeasured — unchanged frozen convention.
+* **A predicted "ceiling" did not materialise.** Before the fix I judged that bare digit runs
+  (`1032`) were unreachable by regex without context. The zero-padded and long-run shapes in
+  fact caught nearly all of them. The prediction was wrong; recording it because the reasoning,
+  not just the result, is what this log is for.
+* **`'street_address'` appears as literal gold text** in Nemotron — a placeholder token in the
+  source data, not a detector miss.
+* Precision remains understated by construction (spans overlapping EXCLUDED classes count as
+  false positives), as noted in Layer 1.
