@@ -546,3 +546,84 @@ us nothing.
 baseline; `vendor/pipeline` was moved to `f5dab81` for these runs only. No harness scoring
 code, dataset, or seed was modified. The long-document script is a v2 build artifact, not a
 new validation layer — **no new labels were created and nothing was hand-scored.**
+
+---
+
+## v2 — the combination pass: a one-hour sanity check that came back NEGATIVE
+
+### Why this was run
+The cross-chunk isolation test (see `docs/chunking.md` in the pipeline repo) established that
+the detector **never reasons about combinations**: it flags each quasi-identifier category on
+its own merits and emits independent spans. Even shown "34-year-old Samoan dialysis nurse in
+a town of 4,000" in a single window, it returns four *separate* spans, not one joint judgment.
+
+That is safe for chunking — nothing is lost, because there was nothing to lose — but it means
+the product premise ("these details TOGETHER re-identify you") currently lives in the human
+reviewer's head, not in the model. Before designing the product around one answer or the
+other, we spent one hour asking: **could a cheap second pass do the grouping?**
+
+### Status of this number: SANITY CHECK, NOT VALIDATION
+Run on `t01`–`t10`: 10 **synthetic, single-author** transcripts whose `combinations[]` were
+written by the same person who wrote the transcripts. This is precisely the kind of number
+this repo exists to distrust. It was pre-agreed that **a good result here would NOT be license
+to build the product around combination reasoning** — only license to decide whether the idea
+was worth validating externally, later. It did not come to that.
+
+### Method
+The transcript plus a list of candidate detail phrases is given to the same local model
+(`llama3.1:8b`, temp 0, localhost — ABSOLUTE RULE holds), which is asked to group the
+candidates into sets that JOINTLY re-identify the speaker. Scored against the gold
+`combo_group` assignments. **Singleton gold groups are scored separately** — a model that
+lumps everything into one big group would otherwise look good for the wrong reason.
+10 multi-member gold groups; 48 indirect spans.
+
+Three modes, because they answer different questions:
+
+| Mode | Condition | Members recovered together | Groups fully intact |
+|------|-----------|:---:|:---:|
+| A | gold spans handed in; speaker's name still in the text | 56.1% | 3/10 |
+| B | detector's own spans (the real product path) | 34.1% | **0/10** |
+| **C** | **gold spans; all direct PII masked — the true product condition** | **51.2%** | **1/10** |
+
+Mode C exists because A and B are **confounded**, which the model's own rationales gave away:
+
+> "…makes it highly likely that the speaker is **Rajiv Menon**." (t07)
+> "…uniquely identifies the speaker as **Pieter Vanderveen**, given that his name is
+> alre[ady]…" (t09)
+
+It was reading the name off the page and rationalising backwards — not reasoning about
+re-identification. It is also the wrong condition: in the real product a combination pass runs
+**after** direct redaction, when the name is gone. Mode C masks every gold direct identifier
+first (perfect direct redaction — the friendliest fair setup).
+
+### The finding
+**The combination pass does not work, and removing the name made it worse, not better**
+(56.1% → 51.2%; 3/10 → 1/10 intact). The name was a crutch. Under the condition that actually
+matters — Mode C, and the real path (B) is worse still at 0/10 — the model reassembles **one
+of ten** combinations intact.
+
+The failure is **systematic, and it is under-grouping**: `2/5`, `2/4`, `3/6`, `2/4`. Extras
+pulled into the best group average **0.0**, so the model is not over-grouping and drowning the
+signal — it finds *a* plausible pair, declares that the combination, and stops. It can see
+that two details are jointly distinctive. It cannot assemble the full set.
+
+**That is the worst possible failure mode for a reviewer aid.** Surfacing "these 2 of your 5
+details are the risk" is not a partial win — it is **false completeness**, actively worse than
+surfacing nothing, because it invites the reviewer to stop looking at the other three.
+
+### The design consequence (this is what the hour bought)
+The evidence says: **do not ship combination grouping.** Not as a headline feature, not as a
+"beta" hint, not as a sort order. The pipeline emits independent spans; the product must
+present independent spans and let the human do the assembling. Any UI that implies the tool
+has judged *which combinations* re-identify someone would be overclaiming a capability that
+measurably is not there.
+
+This does not kill the idea forever — it kills the **cheap** version. One model, one prompt,
+one hour. A materially different approach (a rarity/population-frequency model, a
+retrieval-backed uniqueness estimate, a fine-tune) is untested and remains open. But nothing
+in the current stack supports it, and the differentiator must be described accordingly:
+**the detector finds the quasi-identifiers; the reviewer judges the combination.**
+
+**Integrity:** no pipeline code was modified. The combination pass is a scratchpad experiment,
+deliberately NOT added to `src/` — putting it there would imply we had built the feature. No
+new labels were created; the gold `combo_group` assignments already existed in the fixtures.
