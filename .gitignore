@@ -8,13 +8,14 @@ data/*
 .cache/
 huggingface/
 
-# EXCEPTION: the held-out manifest. It is document IDs + SHA-256 hashes ONLY — no
-# transcript text — and it is the PRE-REGISTRATION of the sealed evaluation sample.
-# An uncommitted pre-registration proves nothing, so this one file is tracked.
-# The carve-out is exactly one file; everything else under data/ stays ignored.
+# EXCEPTION: the held-out manifests. They are document IDs + SHA-256 hashes ONLY — no
+# transcript text — and each is the PRE-REGISTRATION of a sealed evaluation sample.
+# An uncommitted pre-registration proves nothing, so these files are tracked.
+# The carve-out is exactly these files; everything else under data/ stays ignored.
 !data/holdout/
 data/holdout/*
 !data/holdout/holdout_manifest.json
+!data/holdout/holdout2_manifest.json
 
 # --- Python ---
 .venv/
