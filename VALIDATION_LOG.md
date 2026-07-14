@@ -963,3 +963,47 @@ tenths from earlier harness-reported figures; the CI widths are the deliverable.
   corpus choice — the gap between ai4privacy and nemotron (4 recall points, 15 precision
   points) is far larger than any CI here, and which corpus resembles real interview
   transcripts remains the untested question it has always been.
+
+---
+
+## Reading these numbers against the fixed thresholds
+
+The decision threshold was fixed before any measurement existed (`FINDINGS.md`): **direct
+recall must be ≥95%.** In-house, on the 20 self-authored fixtures: 97.6% — PASS.
+
+External, pooled across all three scored samples (n=3,000/dataset, current detector):
+**ai4privacy 87.0% [86.0, 88.0]. Nemotron 91.1% [90.3, 91.8]. Both are below the bar,
+and not by sampling noise** — the entire confidence interval sits under 95% in both cases.
+No error bar rescues this.
+
+**Why this is argued not to be a failure of the thesis.** The ≥95% threshold was set for a
+specific job: direct identifiers in **spoken interview prose**, under Safe Harbor
+conventions. Neither external corpus is that. ai4privacy is scrambled synthetic
+template-fills; Nemotron is heavily structured markdown records — forms, tables, config
+blocks. The Layer 1 read ("The read", above) already decomposed the external drop into two
+piles: **Pile A**, architectural gaps that transfer to interview prose (the ID / ADDRESS /
+DATE / PHONE coverage holes — since closed in v2.1, which is what moved the pooled numbers
+from 75.4/81.2 to 87/91), and **Pile B**, domain-shift artifacts that do not transfer
+(form-structure collapse on markdown records nobody speaks; geographically-incoherent
+template scrambles that do not occur in prose). With Pile A closed, the residual shortfall
+is concentrated where Pile B predicts: NER-dependent categories on template and form text —
+NAME 79.8% on ai4privacy's scrambles versus 89.7% on Nemotron's more prose-like spans, while
+the language-like categories (EMAIL, ID, PHONE at 96–100%) clear the bar comfortably. The
+argument, stated plainly: the external corpora measure the pipeline on a domain it was never
+built for, and the part of the failure that transfers to the target domain has been
+identified and fixed, while the part that remains is largely an artifact of text shapes that
+do not occur in spoken interviews.
+
+**The honest consequence.** That is an argument, not a measurement. The record is:
+
+- ≥95% has been cleared **in-house only**, on fixtures written by the same author who built
+  the detector — exactly the authorship caveat this repo exists to distrust.
+- ≥95% has **NOT been externally cleared on any corpus.** Not one.
+- It **cannot** be cleared until the pipeline is measured on real interview transcripts —
+  the domain the threshold was written for. That measurement **does not currently exist and
+  is not scheduled.** No plausible-domain proxy has been identified, and no real-transcript
+  gold labels are available or planned.
+
+Until that measurement exists, the accurate one-sentence status of this project is:
+*externally validated as substantially better than baseline on out-of-domain corpora, with
+measured error bars; unvalidated at its own fixed threshold on the domain it is for.*
