@@ -721,3 +721,116 @@ To reproduce the v2.1 held-out result deliberately, point `vendor/pipeline` at `
 (tag `v2.1`) for that run only. **Do not commit that pointer**: the pinned baseline is what the
 frozen-pipeline integrity claim rests on, and bumping it silently would make every earlier
 number in this log unreproducible.
+
+---
+
+## Precision-cost audit — HELD-OUT sample, v2.1 (`3cb56cf`)
+
+**Measurement only. No pattern and no detector logic was changed to produce this.** Every
+`detect()` span on the 1,000-document held-out split of each corpus was attributed back to the
+exact regex (or spaCy) that produced it, and marked FP if it overlaps no gold occurrence under
+the frozen, type-agnostic scorer.
+
+v2.1 bought recall (83.2% → 87.5% / 93.4%) and paid precision (51.3 → 43.7, 61.8 → 55.1). That
+bill lands on a human reviewer, in units of highlights-to-dismiss. This is what it actually costs.
+
+### Reviewer load per document
+
+| | ai4privacy | nemotron |
+|---|---|---|
+| highlights/doc, median | 3 | 8 |
+| highlights/doc, **worst case** | **45** | **38** |
+| false positives/doc, median | 1 | 2 |
+| false positives/doc, **worst case** | **32** | **22** |
+| overall FP fraction | **53.0%** (1,566 / 2,957) | **34.4%** (2,955 / 8,581) |
+
+The typical document is cheap: adjudicate 3–8 highlights, discard 1–2. The **tail** is the
+problem — the worst ai4privacy document emits 45 highlights, 32 of them noise.
+
+### Per-pattern cost, and what each pattern is the SOLE detector of
+
+`ONLY-catch` = gold occurrences that pattern is the **only** detector of. A pattern with many
+FPs and zero ONLY-catch is pure cost: deleting it would lose nothing the scorer can see.
+
+| pattern | a4p spans / FP / FP-per-doc / ONLY | nem spans / FP / FP-per-doc / ONLY |
+|---|---|---|
+| spaCy NER | 1831 / 920 / 0.92 / **792** | 4509 / 1565 / 1.56 / **2602** |
+| `id REFERENCE-CODE` *(new)* | 335 / 301 / 0.30 / **0** | 551 / 385 / 0.39 / 31 |
+| `id long-digit-run (8+)` *(new)* | 191 / 179 / 0.18 / 8 | 473 / 348 / 0.35 / 61 |
+| `id numeric-hyphen` | 104 / 42 / 0.04 / 14 | 432 / 123 / 0.12 / 118 |
+| `id alpha-1hyphen (MRN-…)` *(new)* | — | 250 / 129 / 0.13 / 31 |
+| `id alpha+6digits` | 20 / 20 / 0.02 / 0 | 197 / 153 / 0.15 / 40 |
+| `id dotted-numeric` | 94 / 78 / 0.08 / 12 | 78 / 52 / 0.05 / 24 |
+| `id hyphenated-code-groups` *(new)* | — | 111 / 29 / 0.03 / 35 |
+| `id zero-padded` *(new)* | 24 / 21 / 0.02 / 1 | 96 / 52 / 0.05 / 12 |
+| **`addr ZIP`** *(new)* | **92 / 5 / 0.01 / 35** | **98 / 33 / 0.03 / 36** |
+| `addr street-line` *(new)* | 7 / 0 / 0.00 / 5 | 138 / 0 / 0.00 / 36 |
+| `addr secondary-unit` *(new)* | 55 / 0 / 0.00 / 47 | 6 / 2 / 0.00 / 0 |
+| `email` | 87 / 0 / 0.00 / 69 | 595 / 1 / 0.00 / 570 |
+| `numeric-date` | 63 / 0 / 0.00 / 33 | 712 / 14 / 0.01 / 248 |
+| `phone` (3 shapes) | 43 / 0 / 0.00 / 9 | 300 / 64 / 0.06 / 193 |
+
+### CORRECTION: "ZIP is the big FP generator" was WRONG
+
+`src/detectors.py` carried this comment on the ZIP pattern:
+
+> *"the precision cost of five-digit collisions is accepted deliberately"* — and, in the commit
+> message and in my own reporting, ZIP was named **"the big FP generator."**
+
+**It is not.** ZIP is one of the *cheapest* patterns in the detector: **5 FPs across 1,000
+ai4privacy documents (0.01/doc, 5.4% FP rate)** and **33 across 1,000 nemotron documents
+(0.03/doc, 33.7%)** — while being the **sole detector of 71 gold occurrences** across the two
+corpora. It pays for itself several times over. The claim was asserted from the *shape* of the
+pattern (five bare digits *look* collision-prone) and was never measured. It is corrected in the
+source comment as of this audit. **This is the second time in this project that a confident
+claim about the regexes turned out to be wrong when measured** (the first: "bare digit runs are
+an unreachable regex ceiling"). Assert nothing about precision that has not been counted.
+
+### Finding 1 — ZIP STAYS
+
+Cheap (0.01–0.03 FP/doc), high unique catch (71 gold occurrences it alone finds). Not a
+candidate for removal. Under HIPAA Safe Harbor a postal code is an identifier regardless.
+
+### Finding 2 — REFERENCE-CODE pattern: OPEN, do not cut
+
+`\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{5,}\b` is the most expensive regex
+in the detector, and the evidence is **split**:
+
+* **ai4privacy: 335 spans, 301 FP (89.9%), ONLY-catch = 0.** On this corpus it is *pure cost* —
+  every gold span it hits is already caught by something else.
+* **nemotron: 551 spans, 385 FP (69.9%), ONLY-catch = 31.** Here it *does* buy irreplaceable
+  recall — 31 gold occurrences nothing else finds — at ~12 wasted highlights per unique catch.
+
+What it fires on: JWTs (`eyJhbGciOiJIUzI1NiIs…`, 8×), base64 blobs, crypto wallet addresses
+(`0xaadff3fdb69…`), API-key-shaped strings, user-agent fragments (`Win64`), usernames
+(`Linnea6`, `Sarah1995`), test-case labels (`TC001`, `RB001`).
+
+Honest caveat cutting the other way: **several of those ARE identifiers a human would redact** —
+the dataset gold simply never labelled them. So the 89.9% FP rate is an **upper bound** on real
+reviewer noise. The **zero ONLY-catch on ai4privacy is not** an upper bound, though: it is a hard
+statement that the pattern adds no coverage the scorer can see on that corpus.
+
+**Status: OPEN. Not cut.** Cutting it is a free win on ai4privacy and a real recall loss on
+nemotron; recall-first doctrine says a 31-occurrence loss needs a better reason than "it is
+noisy." Revisit only with a reviewer-cost model that prices a missed identifier against a
+dismissed highlight.
+
+### Finding 3 (HEADLINE) — precision is a **NER** problem, not a regex problem
+
+The six v2.1 regex additions are **not** the main source of reviewer noise:
+
+| source of FPs | ai4privacy | nemotron |
+|---|---|---|
+| **spaCy NER** | **920 (59% of all FPs)**, 50.2% FP rate | **1,565 (53% of all FPs)**, 34.7% FP rate |
+| all six v2.1 additions combined | 506 (32%) | 978 (33%) |
+| pre-existing regexes | 140 (9%) | 412 (14%) |
+
+spaCy NER produces **more than half of every false highlight a reviewer would see**, at a
+**50.2% / 34.7% FP rate** — and it predates v2.1 entirely. The regex work made a bad precision
+number *slightly* worse; it did not cause it. **The lever that actually moves reviewer load is
+NER precision.** Any reviewer-aid UX that tries to reduce noise by pruning regexes is optimising
+the smaller half of the problem.
+
+Caveat on all FP counts here: the scorer is type-agnostic and the gold is the datasets' gold, so
+"FP" means "touches nothing anyone labelled," not "wrong type" and not "not PII." These are
+**upper bounds** on reviewer noise.
