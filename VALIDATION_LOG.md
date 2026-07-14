@@ -870,3 +870,50 @@ from held-out #1, so a favourable dev result was always somewhat likely.
 once, immediately below. Whatever it says is the result. If it disappoints, that is the finding,
 and no vocabulary is edited afterwards — editing the stop-list in response to held-out #2 would
 spend held-out #2 exactly the way held-out #1 was spent, and there is no held-out #3.
+
+### HELD-OUT #2 RESULT — scored once, `0b9c2cb`, n=1000/dataset
+
+BEFORE = `bdc8649` (v2.1, no NER filters). AFTER = `0b9c2cb` (ORG stop-list + DATE
+relative-time filter). Both run over the same sealed rows in the same pass, sharing one spaCy
+pipeline, so the only difference between them is the filter.
+
+| | recall | precision | spans | FP/doc |
+|---|---|---|---|---|
+| **ai4privacy** BEFORE | 86.1% | 48.5% | 2,864 | 1.48 |
+| **ai4privacy** AFTER | **86.1%** | **53.0%** | 2,619 | 1.23 |
+| delta | **+0.0** | **+4.5** | −245 | −0.24 |
+| **nemotron** BEFORE | 90.5% | 60.9% | 8,324 | 3.25 |
+| **nemotron** AFTER | **90.5%** | **64.1%** | 7,912 | 2.84 |
+| delta | **+0.0** | **+3.2** | −412 | −0.41 |
+
+**GOLD OCCURRENCES LOST: 0. On both corpora.** Not "few" — zero. Every per-type recall figure
+is byte-identical before and after (NAME 79.8/89.7, ORG 96.2/71.7, LOCATION 93.6/81.2, ADDRESS
+84.4/93.6, DATE 86.7/95.1, PHONE 84.7/96.4, EMAIL 100.0/99.8, ID 100.0/98.8). 657 false
+highlights removed across 2,000 documents at no recall cost whatsoever.
+
+The dev run had predicted two gold losses on nemotron; on held-out #2 there are none. The
+filters generalise: they are removing a category, not a memorised list.
+
+**ACCEPTED.** No vocabulary was edited after this number was seen. Held-out #2 is now SPENT and
+joins dev.
+
+#### The unwelcome part: held-out #1 was optimistic about v2.1's RECALL
+
+Held-out #2 also re-measures the **unchanged** v2.1 detector on a fresh, never-seen sample —
+the BEFORE column. It does not reproduce held-out #1:
+
+| v2.1 recall | held-out #1 (seed 20260712) | held-out #2 (seed 20260713) | drift |
+|---|---|---|---|
+| ai4privacy | 87.5% | **86.1%** | **−1.4** |
+| nemotron | 93.4% | **90.5%** | **−2.9** |
+
+Same code, same scorer, two independent 1,000-document draws. Nothing was tuned between them.
+This is sampling variance in a single 1,000-row draw, and it is the honest width of the error
+bar on every single-sample recall number in this log — **±1.5 to ±3 points, not ±0.1.** The
+v2.1 headline should be read as *"roughly 86–88% / 90–93%"*, not as 87.5% / 93.4%.
+
+That cuts against my own earlier write-up, which reported held-out #1's figures as *the*
+number. They were *a* number. Two draws is still not an error bar, but it is enough to know the
+precision I was implying was fake. Any future recall claim in this project needs either
+bootstrap confidence intervals or several draws — a single sealed sample proves the result is
+not memorised, which is what it was for, but it does not pin the value.
