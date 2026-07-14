@@ -4,6 +4,17 @@
 numbers, method decisions, and findings. Numbers are reported as-is; a low score is a
 finding, not a bug (see `CLAUDE.md`).
 
+> **⚠️ STANDING NOTE — READ EVERY NUMBER BELOW THROUGH THIS.**
+> Held-out #1 and held-out #2 measured the **same, unchanged v2.1 detector** on two
+> independent 1,000-document draws, and they differed by **1.4 points** (ai4privacy) and
+> **2.9 points** (nemotron). Nothing was tuned between the draws; that spread is pure
+> sampling variance, measured empirically. It applies **retroactively to every
+> single-sample number in this log** — the feasibility headline, Layer 1, every dev and
+> held-out figure. None of these numbers was ever reported with an error bar, because the
+> error bars were never measured. This is how wide they are: **every point estimate below
+> should be read as a range of roughly ±1.5–3 points**, and wider still for the small
+> fixture corpora, where a single document swings the score by whole points.
+
 ---
 
 ## Pinned pipeline (frozen reference)
@@ -917,3 +928,38 @@ number. They were *a* number. Two draws is still not an error bar, but it is eno
 precision I was implying was fake. Any future recall claim in this project needs either
 bootstrap confidence intervals or several draws — a single sealed sample proves the result is
 not memorised, which is what it was for, but it does not pin the value.
+
+---
+
+## Bootstrap 95% confidence intervals — retiring the false-precision problem
+
+**Method.** No new sample, no new inference, no Ollama. The three already-drawn samples (dev
+seed-42, held-out #1, held-out #2 — all now spent) were re-tallied per document with the
+current detector (`0b9c2cb`, NER filters in), then documents were resampled with replacement
+(B=10,000, seed 20260714) and the pooled recall/precision recomputed per resample. 95% CI =
+2.5th–97.5th percentiles. Point estimates here use one uniform occurrence-level tally (the
+same one as the precision-cost audit and the held-out #2 run), so they can differ by a few
+tenths from earlier harness-reported figures; the CI widths are the deliverable.
+
+| sample | n | recall [95% CI] | precision [95% CI] |
+|---|---|---|---|
+| **ai4privacy** dev (seed-42) | 1000 | 87.0% [85.3, 88.8] | 49.5% [47.0, 52.1] |
+| **ai4privacy** held-out #1 | 1000 | 88.0% [86.3, 89.6] | 51.8% [49.3, 54.3] |
+| **ai4privacy** held-out #2 | 1000 | 86.1% [84.3, 87.8] | 53.0% [50.5, 55.4] |
+| **ai4privacy POOLED** | **3000** | **87.0% [86.0, 88.0]** | **51.5% [50.0, 52.9]** |
+| **nemotron** dev (seed-42) | 1000 | 91.9% [90.8, 93.0] | 67.3% [65.4, 69.1] |
+| **nemotron** held-out #1 | 1000 | 90.8% [89.6, 91.9] | 68.5% [66.7, 70.2] |
+| **nemotron** held-out #2 | 1000 | 90.5% [88.9, 91.9] | 64.1% [62.1, 66.1] |
+| **nemotron POOLED** | **3000** | **91.1% [90.3, 91.8]** | **66.6% [65.5, 67.7]** |
+
+**What this settles.**
+- A single 1,000-document draw carries a recall CI of **±1.1 to ±1.8 points** and a precision
+  CI of **±1.8 to ±2.6 points**. The 1.4 / 2.9-point drift observed between held-out #1 and #2
+  sits exactly where these intervals say two independent draws can sit. Nothing was anomalous
+  about either draw; the anomaly was reporting either one to a tenth of a point.
+- **The going-forward numbers are the pooled rows**: ai4privacy **87.0% [86.0, 88.0]** recall /
+  **51.5% [50.0, 52.9]** precision; nemotron **91.1% [90.3, 91.8]** / **66.6% [65.5, 67.7]**.
+- Scope caveat: these CIs cover sampling variance *within* each corpus. They say nothing about
+  corpus choice — the gap between ai4privacy and nemotron (4 recall points, 15 precision
+  points) is far larger than any CI here, and which corpus resembles real interview
+  transcripts remains the untested question it has always been.
