@@ -834,3 +834,39 @@ the smaller half of the problem.
 Caveat on all FP counts here: the scorer is type-agnostic and the gold is the datasets' gold, so
 "FP" means "touches nothing anyone labelled," not "wrong type" and not "not PII." These are
 **upper bounds** on reviewer noise.
+
+---
+
+## NER precision fix — PROVENANCE OF THE RULES, written BEFORE held-out #2 is scored
+
+**Read this before believing the next number.**
+
+The ORG stop-list and the DATE relative-time filter were not derived from first principles in
+a vacuum. Their vocabularies were built by **inspecting held-out #1's false positives**: the
+precision-cost audit grouped every spaCy FP by entity label and printed the actual strings, and
+I read them — `SSN`, `IP`, `CVV`, `IBAN`, `Mozilla/5.0`, `KHTML`, `Gecko`, `today`, `monthly`,
+`30 days`. The rules are generalisations of what I saw there. **That is the definition of
+tuning against a sample.**
+
+Held-out #1 is therefore **spent for this question** and its numbers cannot referee this change.
+That is not a defect in how it was used — a spent sample is *for* reading, and the audit is what
+spent it — but it does mean any precision number quoted against held-out #1 after this point is
+a number tuned on itself.
+
+The chain, stated plainly:
+
+| sample | status w.r.t. the NER fix | why |
+|---|---|---|
+| seed-42 (n=1000) | **DEV** — tuned on freely | spent long ago (the Layer 1 miss list) |
+| held-out #1, seed 20260712 (n=1000) | **DEV** — the rules were READ OFF IT | scored once, then its FPs were inspected in the precision-cost audit |
+| **held-out #2, seed 20260713 (n=1000)** | **SEALED REFEREE** | pre-registered in `55c5cdf`, drawn from the entity-level complement of both, **before** either filter was written |
+
+The dev numbers (ai4privacy 44.8 → 49.5 precision, nemotron 64.7 → 67.3, recall flat) are
+**not** independent evidence. They were measured on seed-42 rather than on held-out #1, which is
+a genuinely different sample, so they are better than nothing — but the rule *categories* came
+from held-out #1, so a favourable dev result was always somewhat likely.
+
+**Held-out #2 is the only unbiased number this change will ever have.** It is scored exactly
+once, immediately below. Whatever it says is the result. If it disappoints, that is the finding,
+and no vocabulary is edited afterwards — editing the stop-list in response to held-out #2 would
+spend held-out #2 exactly the way held-out #1 was spent, and there is no held-out #3.
